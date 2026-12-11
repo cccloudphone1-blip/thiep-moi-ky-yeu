@@ -206,12 +206,14 @@
       .g-tag{margin-left:auto; flex:none; font-size:10.5px; font-weight:700; letter-spacing:.08em; color:var(--gold)}
       .guest-empty{color:rgba(255,255,255,.5); font-size:13px; text-align:center; margin:0; line-height:1.6}
 
-      /* embedded Google Form (real saving) */
-      .gform-wrap{background:#fff; border-radius:16px; overflow:hidden; box-shadow:0 10px 28px rgba(0,0,0,.25)}
-      .gform-wrap iframe{width:100%; height:860px; border:0; display:block; background:#fff}
-      @media (max-width:480px){ .gform-wrap iframe{height:920px} }
-      .gform-fallback{text-align:center; margin:14px 0 0; font-size:13px; color:rgba(255,255,255,.65)}
-      .gform-fallback a{color:var(--gold-2); font-weight:600; text-decoration:underline; text-underline-offset:3px}
+      /* native RSVP form (submits silently in the background) */
+      .rsvp-name-form textarea{width:100%; border-radius:12px; border:1.5px solid rgba(232,207,143,.35); background:rgba(8,19,32,.55); color:#fff; font-family:"Be Vietnam Pro",sans-serif; font-size:14.5px; padding:13px 14px; outline:none; resize:vertical; min-height:72px}
+      .rsvp-name-form textarea::placeholder{color:rgba(255,255,255,.4)}
+      .rsvp-name-form textarea:focus{border-color:var(--gold-2)}
+      .confirm-btn:disabled{opacity:.55; cursor:default}
+      .rsvp-done{text-align:center; animation:rise .5s ease both}
+      .rsvp-done .d-title{font-family:"Dancing Script",cursive; font-size:27px; color:var(--gold-2); margin:6px 0 4px}
+      .rsvp-done .d-text{color:rgba(255,255,255,.75); font-size:14px; line-height:1.65; margin:0}
 
       .wish-form{display:grid; gap:10px; margin-top:6px}
       .wish-form input,.wish-form textarea{width:100%; border-radius:12px; border:1.5px solid rgba(232,207,143,.35); background:rgba(8,19,32,.55); color:#fff; font-family:"Be Vietnam Pro",sans-serif; font-size:14.5px; padding:13px 14px; outline:none}
@@ -415,14 +417,26 @@
         </figure>
         <p class="polaroid-note">Ảnh của Đình Hiệp — người gửi tấm thiệp này tới bạn</p>
 
-        <!-- RSVP — Google Form nhúng trực tiếp: nhập ngay trong thiệp là tự lưu -->
+        <!-- RSVP — form nhập ngay trong thiệp, gửi ngầm, không cần đăng nhập -->
         <div class="panel">
           <h3>Bạn có đến không?</h3>
-          <p class="p-sub">Điền ngay trong thiệp này nhé — nhập tên, chọn sẽ đến / không đến được và ghi lời chúc, bấm Gửi là thông tin tự lưu lại luôn, không cần mở link khác.</p>
-          <div class="gform-wrap">
-            <iframe src="https://docs.google.com/forms/d/e/1FAIpQLSeHYERlx9dWzDdAWOqJDS2v5W7xgXGNG-gHdXczOp2smtRB-Q/viewform?embedded=true" title="Form xác nhận tham dự kỷ yếu" loading="lazy" referrerpolicy="no-referrer-when-downgrade">Đang tải form…</iframe>
+          <p class="p-sub">Điền ngay trong thiệp này nhé — nhập tên, chọn sẽ đến / không đến được, ghi thêm lời chúc nếu muốn, rồi bấm Gửi là xong.</p>
+          <form id="rsvpForm" novalidate>
+            <div class="rsvp-row" role="radiogroup" aria-label="Bạn có đến không?">
+              <button type="button" class="rsvp-btn" data-choice="Chắc chắn tớ sẽ đến">Chắc chắn tớ sẽ đến</button>
+              <button type="button" class="rsvp-btn" data-choice="Không đến được">Không đến được</button>
+            </div>
+            <div class="rsvp-name-form">
+              <input type="text" id="rsvpName" maxlength="40" placeholder="Tên của bạn *" autocomplete="name" />
+              <textarea id="rsvpWish" maxlength="200" placeholder="Lời chúc / lời nhắn (không bắt buộc)"></textarea>
+              <p class="rsvp-error" id="rsvpError" aria-live="polite"></p>
+              <button class="confirm-btn" type="submit" id="rsvpSubmit">Gửi xác nhận</button>
+            </div>
+          </form>
+          <div class="rsvp-done" id="rsvpDone" hidden>
+            <p class="d-title" id="rsvpDoneTitle">Đã gửi rồi nhé!</p>
+            <p class="d-text" id="rsvpDoneText"></p>
           </div>
-          <p class="gform-fallback">Form không hiện? <a href="https://docs.google.com/forms/d/e/1FAIpQLSeHYERlx9dWzDdAWOqJDS2v5W7xgXGNG-gHdXczOp2smtRB-Q/viewform" target="_blank" rel="noopener">Mở form trong tab mới</a></p>
         </div>
 
         <div class="foot">
@@ -571,7 +585,65 @@
           window.scrollTo({ top: 0, behavior: 'smooth' });
         });
 
-        // RSVP + lời chúc: xử lý bởi Google Form nhúng ở trên (gửi là tự lưu vào Google Forms)
+        // RSVP: form trong thiệp, gửi ngầm sang Google Forms (formResponse) — không hiện giao diện Google, không bắt đăng nhập
+        var rsvpForm = document.getElementById('rsvpForm');
+        var rsvpName = document.getElementById('rsvpName');
+        var rsvpWish = document.getElementById('rsvpWish');
+        var rsvpError = document.getElementById('rsvpError');
+        var rsvpSubmit = document.getElementById('rsvpSubmit');
+        var rsvpDone = document.getElementById('rsvpDone');
+        var rsvpDoneTitle = document.getElementById('rsvpDoneTitle');
+        var rsvpDoneText = document.getElementById('rsvpDoneText');
+        var rsvpChoice = '';
+        var choiceBtns = rsvpForm.querySelectorAll('.rsvp-btn');
+        for (var b = 0; b < choiceBtns.length; b++) {
+          choiceBtns[b].addEventListener('click', function(){
+            for (var j = 0; j < choiceBtns.length; j++) choiceBtns[j].classList.remove('picked');
+            this.classList.add('picked');
+            rsvpChoice = this.getAttribute('data-choice');
+            rsvpError.textContent = '';
+          });
+        }
+        rsvpForm.addEventListener('submit', function(e){
+          e.preventDefault();
+          var name = rsvpName.value.trim();
+          if (!name) {
+            rsvpError.textContent = 'Bạn nhập tên của mình giúp tớ nhé!';
+            rsvpName.classList.add('err', 'shake');
+            setTimeout(function(){ rsvpName.classList.remove('shake'); }, 450);
+            rsvpName.focus();
+            return;
+          }
+          if (!rsvpChoice) {
+            rsvpError.textContent = 'Bạn chọn “sẽ đến” hoặc “không đến được” giúp tớ nhé!';
+            return;
+          }
+          rsvpName.classList.remove('err');
+          rsvpError.textContent = '';
+          rsvpSubmit.disabled = true;
+          rsvpSubmit.textContent = 'Đang gửi…';
+          var data = new URLSearchParams();
+          data.append('entry.2121410041', name);
+          data.append('entry.2032449709', rsvpChoice);
+          data.append('entry.644285736', rsvpWish.value.trim());
+          var done = function(){
+            rsvpForm.hidden = true;
+            if (rsvpChoice === 'Chắc chắn tớ sẽ đến') {
+              rsvpDoneTitle.textContent = 'Hẹn gặp bạn nhé, ' + name + '!';
+              rsvpDoneText.textContent = 'Đã ghi nhận bạn sẽ đến buổi kỷ yếu sáng Chủ nhật 31/1, 9h – 12h tại sân trường THPT Hàm Rồng — phân hiệu Nguyễn Trãi. Cảm ơn bạn nhiều lắm!';
+            } else {
+              rsvpDoneTitle.textContent = 'Cảm ơn bạn, ' + name + '!';
+              rsvpDoneText.textContent = 'Đã ghi nhận bạn không đến được. Tiếc là buổi kỷ yếu này thiếu bạn — hẹn gặp nhau ở một dịp thật gần nhé!';
+            }
+            rsvpDone.hidden = false;
+          };
+          fetch('https://docs.google.com/forms/d/e/1FAIpQLSeHYERlx9dWzDdAWOqJDS2v5W7xgXGNG-gHdXczOp2smtRB-Q/formResponse', {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: data.toString()
+          }).then(done, done);
+        });
       })();
     </script>
   </body>
