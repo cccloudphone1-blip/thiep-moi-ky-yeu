@@ -419,8 +419,10 @@
 
         <!-- RSVP — form nhập ngay trong thiệp, gửi ngầm, không cần đăng nhập -->
         <div class="panel">
-          <h3>Bạn có đến không?</h3>
-          <p class="p-sub">Điền ngay trong thiệp này nhé — nhập tên, chọn sẽ đến / không đến được, ghi thêm lời chúc nếu muốn, rồi bấm Gửi là xong.</p>
+          <div id="rsvpHead">
+            <h3>Bạn có đến không?</h3>
+            <p class="p-sub">Chọn “Chắc chắn tớ sẽ đến” thì nhập tên giúp tớ nhé. Nếu không đến được, bạn cứ bấm Gửi luôn — không cần nhập gì đâu.</p>
+          </div>
           <form id="rsvpForm" novalidate>
             <div class="rsvp-row" role="radiogroup" aria-label="Bạn có đến không?">
               <button type="button" class="rsvp-btn" data-choice="Chắc chắn tớ sẽ đến">Chắc chắn tớ sẽ đến</button>
@@ -602,12 +604,18 @@
             this.classList.add('picked');
             rsvpChoice = this.getAttribute('data-choice');
             rsvpError.textContent = '';
+            var notComing = rsvpChoice === 'Không đến được';
+            rsvpName.hidden = notComing;
+            rsvpWish.hidden = notComing;
+            rsvpError.hidden = notComing;
+            rsvpSubmit.textContent = notComing ? 'Gửi luôn nhé' : 'Gửi xác nhận';
           });
         }
         rsvpForm.addEventListener('submit', function(e){
           e.preventDefault();
-          var name = rsvpName.value.trim();
-          if (!name) {
+          var notComing = rsvpChoice === 'Không đến được';
+          var name = notComing ? 'Không ghi tên' : rsvpName.value.trim();
+          if (!notComing && !name) {
             rsvpError.textContent = 'Bạn nhập tên của mình giúp tớ nhé!';
             rsvpName.classList.add('err', 'shake');
             setTimeout(function(){ rsvpName.classList.remove('shake'); }, 450);
@@ -628,11 +636,12 @@
           data.append('entry.644285736', rsvpWish.value.trim());
           var done = function(){
             rsvpForm.hidden = true;
+            document.getElementById('rsvpHead').hidden = true;
             if (rsvpChoice === 'Chắc chắn tớ sẽ đến') {
               rsvpDoneTitle.textContent = 'Hẹn gặp bạn nhé, ' + name + '!';
               rsvpDoneText.textContent = 'Đã ghi nhận bạn sẽ đến buổi kỷ yếu sáng Chủ nhật 31/1, 9h – 12h tại sân trường THPT Hàm Rồng — phân hiệu Nguyễn Trãi. Cảm ơn bạn nhiều lắm!';
             } else {
-              rsvpDoneTitle.textContent = 'Cảm ơn bạn, ' + name + '!';
+              rsvpDoneTitle.textContent = 'Cảm ơn bạn nhiều nhé!';
               rsvpDoneText.textContent = 'Đã ghi nhận bạn không đến được. Tiếc là buổi kỷ yếu này thiếu bạn — hẹn gặp nhau ở một dịp thật gần nhé!';
             }
             rsvpDone.hidden = false;
