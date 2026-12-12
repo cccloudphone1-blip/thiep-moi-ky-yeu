@@ -206,6 +206,20 @@
       .g-tag{margin-left:auto; flex:none; font-size:10.5px; font-weight:700; letter-spacing:.08em; color:var(--gold)}
       .guest-empty{color:rgba(255,255,255,.5); font-size:13px; text-align:center; margin:0; line-height:1.6}
 
+      /* attendees from attendees.json */
+      .attendees-panel{margin-top:20px}
+      .attendees-stats{display:flex; gap:12px; justify-content:center; margin:4px 0 16px}
+      .stat-box{flex:1; max-width:170px; text-align:center; background:rgba(8,19,32,.45); border:1px solid rgba(232,207,143,.28); border-radius:14px; padding:12px 8px 10px}
+      .stat-num{display:block; font-family:"Playfair Display",serif; font-weight:900; font-size:28px; line-height:1; color:var(--gold-2)}
+      .stat-label{display:block; margin-top:6px; font-size:11px; letter-spacing:.14em; font-weight:700; color:rgba(255,255,255,.72); text-transform:uppercase}
+      .attendees-scroll{max-height:220px; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; padding-right:4px; scrollbar-width:thin; scrollbar-color:rgba(201,162,75,.65) rgba(255,255,255,.08)}
+      .attendees-scroll::-webkit-scrollbar{width:6px}
+      .attendees-scroll::-webkit-scrollbar-track{background:rgba(255,255,255,.06); border-radius:999px}
+      .attendees-scroll::-webkit-scrollbar-thumb{background:rgba(201,162,75,.65); border-radius:999px}
+      .g-info{flex:1; min-width:0; text-align:left}
+      .g-wish{font-size:12.5px; line-height:1.5; color:var(--ink-soft); margin-top:2px; word-break:break-word; font-weight:300}
+      .attendees-note{text-align:center; color:rgba(255,255,255,.45); font-size:12px; margin:12px 0 0; line-height:1.6}
+
       /* native RSVP form (submits silently in the background) */
       .rsvp-name-form textarea{width:100%; border-radius:12px; border:1.5px solid rgba(232,207,143,.35); background:rgba(8,19,32,.55); color:#fff; font-family:"Be Vietnam Pro",sans-serif; font-size:14.5px; padding:13px 14px; outline:none; resize:vertical; min-height:72px}
       .rsvp-name-form textarea::placeholder{color:rgba(255,255,255,.4)}
@@ -441,6 +455,21 @@
           </div>
         </div>
 
+        <!-- Danh sách tham dự — đọc từ attendees.json cùng thư mục -->
+        <div class="panel attendees-panel" id="attendeesPanel" hidden>
+          <h3>Danh sách tham dự</h3>
+          <p class="p-sub">Những người bạn đã xác nhận qua thiệp này. Danh sách dài bạn cứ lướt trong khung bên dưới nhé.</p>
+          <div class="attendees-stats" aria-label="Số lượng xác nhận">
+            <div class="stat-box"><span class="stat-num" id="countComing">0</span><span class="stat-label">Sẽ đến</span></div>
+            <div class="stat-box"><span class="stat-num" id="countNotComing">0</span><span class="stat-label">Không đến được</span></div>
+          </div>
+          <div class="attendees-scroll" id="attendeesScroll">
+            <ul class="guest-list" id="attendeesList"></ul>
+            <p class="guest-empty" id="attendeesEmpty" hidden>Chưa có ai xác nhận — bạn là người đầu tiên nhé!</p>
+          </div>
+          <p class="attendees-note" id="attendeesNote" hidden></p>
+        </div>
+
         <div class="foot">
           <p class="f-script">Cảm ơn vì đã là một phần thanh xuân của tớ!</p>
           <p class="f-small">Dù mai này mỗi người một nơi, mong rằng mỗi lần mở lại tấm thiệp này, chúng ta đều mỉm cười nhớ về nhau.</p>
@@ -653,6 +682,155 @@
             body: data.toString()
           }).then(done, done);
         });
+
+        // ===== Danh sách tham dự: đọc thật từ attendees.json (cùng thư mục trên GitHub Pages) =====
+        (function loadAttendees(){
+          var panel = document.getElementById('attendeesPanel');
+          var listEl = document.getElementById('attendeesList');
+          var emptyEl = document.getElementById('attendeesEmpty');
+          var countComingEl = document.getElementById('countComing');
+          var countNotComingEl = document.getElementById('countNotComing');
+          var noteEl = document.getElementById('attendeesNote');
+          if (!panel || !listEl) return;
+
+          function stripAccents(s){
+            try { return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+            catch(e){ return String(s).toLowerCase(); }
+          }
+          function findVal(obj, hints){
+            if (!obj || typeof obj !== 'object') return undefined;
+            var keys = Object.keys(obj);
+            // direct keys first
+            for (var i = 0; i < hints.length; i++) {
+              if (Object.prototype.hasOwnProperty.call(obj, hints[i])) return obj[hints[i]];
+            }
+            for (var k = 0; k < keys.length; k++) {
+              var nk = stripAccents(keys[k]).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+              for (var h = 0; h < hints.length; h++) {
+                var nh = stripAccents(hints[h]);
+                if (nk === nh || nk.indexOf(nh) !== -1) return obj[keys[k]];
+              }
+            }
+            return undefined;
+          }
+          function parseEntry(raw){
+            var name = '', choice = '', wish = '';
+            if (typeof raw === 'string') {
+              name = raw.trim();
+              return { name: name, choice: 'Chắc chắn tớ sẽ đến', wish: '' };
+            }
+            if (Array.isArray(raw)) {
+              // Heuristic for sheet rows: [timestamp, name, choice, wish] or [name, choice, wish]
+              if (raw.length >= 4) { name = String(raw[1] || '').trim(); choice = String(raw[2] || '').trim(); wish = String(raw[3] || '').trim(); }
+              else if (raw.length === 3) { name = String(raw[0] || '').trim(); choice = String(raw[1] || '').trim(); wish = String(raw[2] || '').trim(); }
+              else if (raw.length >= 1) { name = String(raw[0] || '').trim(); }
+              return { name: name, choice: choice, wish: wish };
+            }
+            if (raw && typeof raw === 'object') {
+              var n = findVal(raw, ['name','ten','ho ten','ten cua ban','guest','guest name']);
+              var c = findVal(raw, ['choice','attending','status','ban co den khong','xac nhan','tham du','den khong']);
+              var w = findVal(raw, ['wish','loi chuc','loi nhan','message','chuc','nhan']);
+              // boolean attending fallback
+              if (c === undefined && typeof raw.attending === 'boolean') c = raw.attending ? 'Chắc chắn tớ sẽ đến' : 'Không đến được';
+              if (c === undefined && typeof raw.coming === 'boolean') c = raw.coming ? 'Chắc chắn tớ sẽ đến' : 'Không đến được';
+              if (c === undefined && typeof raw.isComing === 'boolean') c = raw.isComing ? 'Chắc chắn tớ sẽ đến' : 'Không đến được';
+              name = n != null ? String(n).trim() : '';
+              choice = c != null ? String(c).trim() : '';
+              wish = w != null ? String(w).trim() : '';
+              return { name: name, choice: choice, wish: wish };
+            }
+            return { name: '', choice: '', wish: '' };
+          }
+          function isComing(entry){
+            if (!entry) return false;
+            var nameNorm = stripAccents(entry.name || '').trim();
+            if (nameNorm === 'khong ghi ten') return false;
+            if (!entry.choice) return !!entry.name;
+            if (typeof entry.choice === 'boolean') return entry.choice;
+            var s = stripAccents(entry.choice);
+            if (s.indexOf('khong den') !== -1 || s.indexOf('khong the den') !== -1 || s === 'no' || s === 'false' || s.indexOf('vang mat') !== -1) return false;
+            return true;
+          }
+
+          fetch('attendees.json?t=' + Date.now())
+            .then(function(res){ if (!res.ok) throw new Error('not ok'); return res.json(); })
+            .then(function(data){
+              var rows = [];
+              if (Array.isArray(data)) rows = data;
+              else if (data && Array.isArray(data.attendees)) rows = data.attendees;
+              else if (data && Array.isArray(data.data)) rows = data.data;
+              else if (data && Array.isArray(data.responses)) rows = data.responses;
+              else if (data && Array.isArray(data.guests)) rows = data.guests;
+              else if (data && typeof data === 'object') {
+                // single object or map of entries
+                var vals = Object.keys(data).map(function(k){ return data[k]; });
+                if (vals.length && typeof vals[0] === 'object') rows = vals;
+              }
+
+              var parsed = rows.map(parseEntry).filter(function(e){ return e.name || e.choice; });
+              var coming = [];
+              var notComingCount = 0;
+              parsed.forEach(function(e){
+                if (isComing(e)) {
+                  if (e.name && stripAccents(e.name).trim() !== 'khong ghi ten') coming.push(e);
+                } else {
+                  notComingCount++;
+                }
+              });
+
+              countComingEl.textContent = String(coming.length);
+              countNotComingEl.textContent = String(notComingCount);
+
+              listEl.innerHTML = '';
+              if (parsed.length === 0) {
+                emptyEl.hidden = false;
+                noteEl.hidden = true;
+              } else if (coming.length === 0) {
+                emptyEl.hidden = false;
+                emptyEl.textContent = 'Chưa có ai xác nhận sẽ đến.';
+                noteEl.hidden = true;
+              } else {
+                emptyEl.hidden = true;
+                coming.forEach(function(e){
+                  var li = document.createElement('li');
+                  li.className = 'guest-item';
+                  var av = document.createElement('div');
+                  av.className = 'g-avatar';
+                  av.textContent = (e.name || '?').trim().charAt(0).toUpperCase();
+                  var info = document.createElement('div');
+                  info.className = 'g-info';
+                  var nm = document.createElement('div');
+                  nm.className = 'g-name';
+                  nm.textContent = e.name;
+                  info.appendChild(nm);
+                  if (e.wish) {
+                    var ws = document.createElement('div');
+                    ws.className = 'g-wish';
+                    ws.textContent = e.wish;
+                    info.appendChild(ws);
+                  }
+                  var tag = document.createElement('span');
+                  tag.className = 'g-tag';
+                  tag.textContent = 'SẼ ĐẾN';
+                  li.appendChild(av);
+                  li.appendChild(info);
+                  li.appendChild(tag);
+                  listEl.appendChild(li);
+                });
+                if (notComingCount > 0) {
+                  noteEl.textContent = 'Có ' + notComingCount + ' bạn không đến được — cảm ơn các bạn đã phản hồi nhé!';
+                  noteEl.hidden = false;
+                } else {
+                  noteEl.hidden = true;
+                }
+              }
+              panel.hidden = false;
+            })
+            .catch(function(){
+              // Tải lỗi thì ẩn hẳn mục này, không hiện lỗi ra ngoài
+              panel.hidden = true;
+            });
+        })();
       })();
     </script>
   </body>
