@@ -1,0 +1,91 @@
+'use strict';
+const $=s=>document.querySelector(s),base='https://hoang19092009.dpdns.org/thiep-moi-ky-yeu/',key='dh-2027-v1',dlg=$('#modal');
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const clean=s=>String(s??'').trim().replace(/\s+/g,' '),norm=s=>clean(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replaceAll('đ','d'),exact=s=>clean(s).normalize('NFC').toLowerCase();
+const statuses={wait:'Chờ trả lời',yes:'Sẽ đến',no:'Không đến'};
+const initial='Chào {ten}! Sáng Chủ nhật 31/1, tớ chụp kỷ yếu từ 9h đến 12h ở trường THPT Hàm Rồng, phân hiệu Nguyễn Trãi. Bạn ghé chơi và chụp với tớ một tấm nhé!\n\nThiệp của bạn đây 💌\n{link}\n— Đình Hiệp';
+let data={guests:[],message:initial,stamp:''},tm;
+try{data=JSON.parse(localStorage.getItem(key))||data}catch{}
+const url=g=>base+'#'+new URLSearchParams({ten:g.name,id:g.id}),message=g=>data.message.replace(/\{(ten|link)\}/g,(_,k)=>k==='ten'?g.name:url(g));
+$('#home').href=base;
+function toast(t){$('#toast').textContent=t;clearTimeout(tm);tm=setTimeout(()=>$('#toast').textContent='',3800)}
+function save(){try{localStorage.setItem(key,JSON.stringify(data))}catch{$('#local').textContent='Không lưu được trên trình duyệt. Hãy tải bản sao trước khi đóng trang.';$('#local').className='error'}render()}
+function modal(title,html){$('#title').textContent=title;$('#body').innerHTML=html;$('#error').textContent='';dlg.showModal()}
+function fail(s){$('#error').textContent=s}
+document.querySelectorAll('.close').forEach(b=>b.onclick=()=>b.closest('dialog').close());
+$('#preview').onclose=()=>$('iframe').src='about:blank';
+function filtered(){return data.guests.filter(g=>norm(g.name+' '+g.group).includes(norm($('#search').value))&&(!$('#sent').value||Number($('#sent').value)===+g.sent)&&(!$('#filter').value||g.state===$('#filter').value))}
+function render(){
+ const all=data.guests,a=filtered();
+ $('#metrics').innerHTML=['Tổng khách','Đã gửi thiệp','Sẽ đến','Chờ trả lời'].map((k,i)=>'<button data-i="'+i+'">'+k+'<b>'+[all.length,all.filter(g=>g.sent).length,all.filter(g=>g.state==='yes').length,all.filter(g=>g.state==='wait').length][i]+'</b></button>').join('');
+ $('#empty').hidden=!!all.length;$('table').hidden=!all.length;
+ $('#count').textContent=a.length+' / '+all.length+' khách · '+all.filter(x=>x.state==='no').length+' không đến';
+ $('#source').textContent=data.stamp?'Đối chiếu lần cuối '+data.stamp:'Chưa nhập phản hồi';
+ $('#rows').innerHTML=a.map(g=>'<tr data-id="'+g.id+'"><td>'+esc(g.name)+'<br><small>'+esc(g.group||'')+'</small></td><td><button data-a="sent" aria-pressed="'+g.sent+'">'+(g.sent?'✓ Đã gửi':'Chưa gửi')+'</button></td><td><select aria-label="Phản hồi của '+esc(g.name)+'" class="'+g.state+'">'+Object.entries(statuses).map(([k,v])=>'<option value="'+k+'" '+(k===g.state?'selected':'')+'>'+v+'</option>').join('')+'</select></td><td><div class="actions"><button data-a="link">Chép link</button><button data-a="msg">Chép lời mời</button><button data-a="preview">Xem</button><button data-a="edit">Sửa</button></div></td></tr>').join('');
+}
+$('#metrics').onclick=e=>{const b=e.target.closest('button');if(!b)return;$('#sent').value=b.dataset.i==='1'?'1':'';$('#filter').value=['','','yes','wait'][+b.dataset.i];$('#search').value='';render()};
+for(const k of ['#search','#sent','#filter'])$(k).oninput=render;
+function edit(g){
+ modal(g?'Sửa khách mời':'Thêm khách mời','<p>'+(g?'Đổi tên sẽ tạo đường dẫn mới.':'Dán mỗi tên trên một dòng. Tên trùng trong cùng nhóm sẽ được bỏ qua.')+'</p><label>Tên khách<textarea id="names" rows="'+(g?1:7)+'" placeholder="Minh Anh&#10;Hoàng Nam">'+esc(g?.name||'')+'</textarea></label><label>Nhóm (tùy chọn)<input id="group" maxlength="40" placeholder="Ví dụ: Bạn cấp 2" value="'+esc(g?.group||'')+'"></label><div class="row"><button class="primary" id="ok">Lưu danh sách</button>'+(g?'<button id="remove">Xóa khách</button>':'')+'</div>');
+ if(g)$('#remove').onclick=()=>{if(confirm('Xóa '+g.name+' khỏi sổ trên máy này?')){data.guests=data.guests.filter(x=>x!==g);dlg.close();save()}};
+ $('#ok').onclick=()=>{
+ const names=$('#names').value.split(/\r?\n/).map(clean).filter(Boolean),group=clean($('#group').value);
+ if(!names.length||names.some(s=>s.length>40)||g&&names.length!==1)return fail('Mỗi người một dòng, tên dài từ 1 đến 40 ký tự.');
+ const seen=new Set(data.guests.filter(x=>x!==g&&exact(x.group)===exact(group)).map(x=>exact(x.name)));let count=0;
+ for(const name of names){if(seen.has(exact(name)))continue;seen.add(exact(name));if(g){if(name!==g.name)g.sent=false;Object.assign(g,{name,group})}else data.guests.push({name,group,id:crypto.randomUUID(),state:'wait',sent:false});count++}
+ if(!count)return fail('Tên đã có trong nhóm. Dùng nhóm khác để phân biệt người trùng tên.');
+ dlg.close();$('#sent').value=$('#filter').value=$('#search').value='';save();toast(g?'Đã lưu':'Thêm '+count+' khách · bỏ qua '+(names.length-count)+' tên trùng');
+ }}
+$('#add').onclick=$('#paste').onclick=()=>edit();
+$('#rows').onchange=e=>{const g=data.guests.find(x=>x.id===e.target.closest('tr').dataset.id);g.state=e.target.value;save()};
+$('#rows').onclick=async e=>{
+ const b=e.target.closest('button');if(!b)return;const g=data.guests.find(x=>x.id===b.closest('tr').dataset.id),a=b.dataset.a;
+ if(a==='sent'){g.sent=!g.sent;save();return}
+ if(a==='edit')return edit(g);
+ if(a==='preview'){$('#who').textContent='Xem thử · '+g.name;$('iframe').src=(location.protocol==='file:'?'Thanh-Xuan.html':'../')+url(g).slice(base.length)+'&preview=1';$('#preview').showModal();return}
+ const t=a==='msg'?message(g):url(g);
+ try{await navigator.clipboard.writeText(t);toast(a==='msg'?'Đã chép lời mời và link':'Đã chép link của '+g.name)}catch{modal('Sao chép thủ công','<textarea rows="7" id="copy" readonly>'+esc(t)+'</textarea>');$('#copy').select()}
+};
+$('#letter').onclick=()=>{modal('Lời mời gửi kèm','<p>Giữ {ten} và {link} để tự điền theo từng người.</p><textarea id="tpl" rows="9">'+esc(data.message)+'</textarea><button id="ok" class="primary">Lưu mẫu</button>');$('#ok').onclick=()=>{const t=$('#tpl').value;if(!t.includes('{ten}')||!t.includes('{link}'))return fail('Thiếu {ten} hoặc {link}.');data.message=t;dlg.close();save()}};
+function file(name,blob){const a=document.createElement('a');a.download=name;a.href=URL.createObjectURL(blob);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+$('#backup').onclick=()=>file('Dinh-Hiep-'+Date.now()+'.json',new Blob([JSON.stringify(data)],{type:'application/json'}));
+$('#restore').onchange=async e=>{try{const obj=JSON.parse(await e.target.files[0].text());if(!Array.isArray(obj.guests)||typeof obj.message!=='string'||new Set(obj.guests.map(g=>g.id)).size!==obj.guests.length||!obj.guests.every(g=>typeof g.name==='string'&&g.name.length<=40&&typeof g.group==='string'&&typeof g.sent==='boolean'&&Object.hasOwn(statuses,g.state)&&/^[a-f0-9-]{36}$/.test(g.id)))throw Error();if(!data.guests.length||confirm('Thay danh sách trên máy bằng bản sao '+obj.guests.length+' khách?')){data=obj;save()}}catch{toast('Bản sao không hợp lệ.')}finally{e.target.value=''}};
+$('#xlsx').onclick=async()=>{
+ if(!data.guests.length)return toast('Thêm khách trước khi xuất Excel.');
+ try{const book=new ExcelJS.Workbook(),ws=book.addWorksheet('Khách mời',{views:[{state:'frozen',ySplit:1}]});
+ ws.columns=['Khách mời','Nhóm','Trạng thái gửi','Phản hồi','Thiệp cá nhân','Lời mời'].map((header,i)=>({header,width:[28,21,18,20,42,70][i]}));
+ data.guests.forEach(g=>{const row=ws.addRow([g.name,g.group,g.sent?'Đã gửi':'Chưa gửi',statuses[g.state],{text:'Mở thiệp • '+g.name,hyperlink:url(g)},message(g)]);row.height=138;row.alignment={vertical:'middle',wrapText:true};row.getCell(5).font={color:{argb:'FF185CAB'},underline:true}});
+ ws.getRow(1).height=27;ws.getRow(1).eachCell(c=>{c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF102844'}};c.font={bold:true,color:{argb:'FFFFFFFF'}}});ws.autoFilter='A1:F1';
+ file('Khach-moi-Dinh-Hiep.xlsx',new Blob([await book.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}))
+ }catch{toast('Không xuất được Excel. Hãy lưu bản sao JSON.')}
+};
+render();
+function csv(text){
+ const rows=[];let row=[],s='',quoted=false;
+ for(let i=0;i<=text.length;i++){
+ const ch=text[i]??'\n';
+ if(ch==='"'){if(quoted&&text[i+1]==='"'){s+='"';i++}else quoted=!quoted}
+ else if(!quoted&&(ch===','||ch==='\n')){row.push(s.trim());s='';if(ch==='\n'){if(row.some(Boolean))rows.push(row);row=[]}}
+ else s+=ch;
+ }
+ if(quoted||rows.length<2)throw Error();
+ const headers=rows.shift().map(norm),name=headers.findIndex(x=>x.includes('ten')||x==='name'),choice=headers.findIndex(x=>/tham du|co den|phan hoi|choice|xac nhan/.test(x)),id=headers.findIndex(x=>x.includes('ma thiep'));
+ if(choice<0||name<0)throw Error();
+ return rows.map(r=>({name:r[name],choice:r[choice],id:r[id]}))
+}
+function match(entries){
+ const pending=new Map(),other=new Set();
+ for(const item of entries){
+ const name=clean(item.name),choice=norm(item.choice);
+ const state=/khong den|khong the|vang mat|^no$/.test(choice)?'no':/se den|co den|tham du|^yes$/.test(choice)?'yes':'';
+ const group=item.id?data.guests.filter(g=>g.id===item.id):data.guests.filter(g=>exact(g.name)===exact(name));
+ if(!state||group.length!==1||!item.id&&!name){other.add(name||'Không ghi tên');continue}
+ pending.set(group[0],state)
+ }
+ $('#replies').textContent=[...pending].map(([g,s])=>g.name+' · '+statuses[s]).join('\n')+(other.size?'\nChưa ghép được hoặc trùng tên\n'+[...other].join(', '):'');
+ $('#apply').hidden=!pending.size;$('#apply').textContent='Cập nhật '+pending.size+' khách';$('#apply').onclick=()=>{pending.forEach((s,g)=>g.state=s);data.stamp=new Date().toLocaleString('vi-VN');save();dlg.close();toast('Đã cập nhật phản hồi')};
+}
+$('#sync').onclick=()=>{
+ modal('Đối chiếu phản hồi','<p><a href="https://docs.google.com/forms/d/1WkKrhTeUUNMqTgaTBd-UAYgEP_86pnKf4pAM3XTGd7o/edit#responses" target="_blank" rel="noopener">Xem phản hồi trong Google Forms ↗</a></p><p>Chọn CSV từ Google Forms, Google Sheets hoặc JSON đã xuất. Tệp chỉ được đọc trên máy. Ghép theo mã thiệp, sau đó theo tên duy nhất nếu không có mã.</p><input id="upload" type="file" accept=".csv,.json"><small>Với tệp ZIP từ Google Forms, giải nén trước khi chọn CSV. Phản hồi cuối trong tệp được ưu tiên.</small><p id="replies"></p><button class="primary" hidden id="apply"></button>');
+ $('#upload').onchange=async e=>{try{$('#apply').hidden=true;fail('');const t=(await e.target.files[0].text()).replace(/^\uFEFF/,'');if(t.trim().startsWith('{')||t.trim().startsWith('[')){const j=JSON.parse(t);match(Array.isArray(j)?j:[...j.coming.map(g=>({...g,choice:'yes'})),...(j.not_coming||[]).map(g=>({...g,choice:'no'}))])}else match(csv(t))}catch{fail('Tệp chưa đúng. CSV cần cột tên và cột xác nhận tham dự.')}};
+};
