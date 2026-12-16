@@ -625,7 +625,7 @@ function shutter(){
  n.connect(f).connect(g).connect(ac.destination);n.start(ac.currentTime+delay)
  }
 }
-let own='',shared=[];
+let own='', ownCode='', shared=[];
 const globe=q('#globe'), pen=globe.getContext('2d'), picker=q('#findStar');
 const circle=Math.PI*2;
 const dust=Array.from({length:1150},(_,i)=>({
@@ -649,6 +649,7 @@ function skyNames(){
  }
  picker.value=names.includes(previous)?previous:'';
  if(picker.value)focusStar(picker.value);
+ else if (target) {target=null;idleUntil=0;}
  drawGlobe(performance.now());
 }
 function focusStar(name){
@@ -995,7 +996,7 @@ var rsvpForm = document.getElementById('rsvpForm');
           var done = function(){
             rsvpForm.hidden = true;
             document.getElementById('rsvpHead').hidden = true;
-            if (!notComing) { makeTicket(name);
+            if (!notComing) { ownCode=inviteID.slice(0,16); makeTicket(name);
               rsvpDoneTitle.textContent = 'Hẹn gặp bạn nhé, ' + name + '!';
               rsvpDoneText.textContent = 'Buổi kỷ yếu diễn ra vào sáng Chủ nhật 31/1, 9h – 12h tại sân trường THPT Hàm Rồng — phân hiệu Nguyễn Trãi. Cảm ơn bạn nhiều lắm!';
             } else {
@@ -1046,7 +1047,8 @@ function watchReplies(onUpdate, onError) {
           continue;
         }
         const identity = code || 'name:' + name.toLowerCase();
-        latest.set(identity, {code, name, state});
+        const removed = state === 'no' && encoded === 'removed' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{2}$/.test(code);
+        latest.set(identity, {code, name, state, removed});
       }
       onUpdate([...latest.values()], anonymous);
     } catch (error) {
@@ -1065,7 +1067,12 @@ function watchReplies(onUpdate, onError) {
 
 if (!demo) {
   watchReplies(replies => {
-    shared = replies.filter(reply => reply.state === 'yes' && reply.name)
+    // A ticket preview is optimistic; a real removal must also clear the
+    // submitter's own highlighted star without hiding a namesake.
+    if (ownCode && replies.some(r => r.code === ownCode && (r.removed || r.state === 'no'))) {
+      own = ''; ownCode = '';
+    }
+    shared = replies.filter(reply => !reply.removed && reply.state === 'yes' && reply.name)
                     .map(reply => reply.name);
     skyNames();
   }, () => {});
