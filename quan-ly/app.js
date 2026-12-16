@@ -85,7 +85,125 @@ function match(entries){
  $('#replies').textContent=[...pending].map(([g,s])=>g.name+' · '+statuses[s]).join('\n')+(other.size?'\nChưa ghép được hoặc trùng tên\n'+[...other].join(', '):'');
  $('#apply').hidden=!pending.size;$('#apply').textContent='Cập nhật '+pending.size+' khách';$('#apply').onclick=()=>{pending.forEach((s,g)=>g.state=s);data.stamp=new Date().toLocaleString('vi-VN');save();dlg.close();toast('Đã cập nhật phản hồi')};
 }
-$('#sync').onclick=()=>{
+$('#manual').onclick=()=>{
  modal('Đối chiếu phản hồi','<p><a href="https://docs.google.com/forms/d/1WkKrhTeUUNMqTgaTBd-UAYgEP_86pnKf4pAM3XTGd7o/edit#responses" target="_blank" rel="noopener">Xem phản hồi trong Google Forms ↗</a></p><p>Chọn CSV từ Google Forms, Google Sheets hoặc JSON đã xuất. Tệp chỉ được đọc trên máy. Ghép theo mã thiệp, sau đó theo tên duy nhất nếu không có mã.</p><input id="upload" type="file" accept=".csv,.json"><small>Với tệp ZIP từ Google Forms, giải nén trước khi chọn CSV. Phản hồi cuối trong tệp được ưu tiên.</small><p id="replies"></p><button class="primary" hidden id="apply"></button>');
  $('#upload').onchange=async e=>{try{$('#apply').hidden=true;fail('');const t=(await e.target.files[0].text()).replace(/^\uFEFF/,'');if(t.trim().startsWith('{')||t.trim().startsWith('[')){const j=JSON.parse(t);match(Array.isArray(j)?j:[...j.coming.map(g=>({...g,choice:'yes'})),...(j.not_coming||[]).map(g=>({...g,choice:'no'}))])}else match(csv(t))}catch{fail('Tệp chưa đúng. CSV cần cột tên và cột xác nhận tham dự.')}};
+};
+
+'use strict';
+function watchReplies(onUpdate, onError) {
+  const source = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vR68d3N4hCAKtVbEuPu18NxFaq7UXdEUuz--OQEkEkJa6RwsIIPKwoeEbXBJtuw7kmkuaSPr6Auyigx/pub?gid=2118905456&single=true&output=csv';
+  let loading = false;
+
+  async function refresh() {
+    if (loading || document.hidden) return;
+    loading = true;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const result = await fetch(source, {
+        cache: 'no-store', credentials: 'omit', signal: controller.signal
+      });
+      if (!result.ok) throw Error('Feed unavailable');
+      const lines = (await result.text()).trim().split(/[\r\n]+/);
+      if (lines.shift() !== 'DH2027') throw Error('Invalid feed');
+      const latest = new Map();
+      let anonymous = 0;
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const [code, state, encoded] = line.split('|');
+        if (!['yes','no'].includes(state) || encoded === undefined) throw Error('Invalid response');
+        const name = state === 'yes' ? decodeURIComponent(encoded).normalize('NFC').trim().slice(0,40) : '';
+        if (!code && !name) {
+          anonymous++;
+          continue;
+        }
+        const identity = code || 'name:' + name.toLowerCase();
+        latest.set(identity, {code, name, state});
+      }
+      onUpdate([...latest.values()], anonymous);
+    } catch (error) {
+      onError(error);
+    } finally {
+      clearTimeout(timeout);
+      loading = false;
+    }
+  }
+  document.addEventListener('visibilitychange', refresh);
+  window.addEventListener('online', refresh);
+  window.setInterval(refresh, 60000);
+  refresh();
+  return refresh;
+}
+
+let syncLabel = 'Đang tải phản hồi…';
+const statusLine = document.createElement('p');
+statusLine.setAttribute('role', 'status');
+statusLine.className = 'muted';
+statusLine.style.margin = '0 22px 18px';
+$('.panel').append(statusLine);
+
+function applyReplies(replies, anonymous) {
+  let unmatched = anonymous;
+  let changed = false;
+  const records = JSON.parse(localStorage.getItem(key) || 'null');
+  if (records) data = records;
+  for (const reply of replies) {
+    const matches = data.guests.filter(guest => reply.code
+      ? guest.id.startsWith(reply.code) || guest.sourceCode === reply.code
+      : exact(guest.name) === exact(reply.name));
+    if (!matches.length && reply.name) {
+      const sameName = data.guests.filter(g => exact(g.name) === exact(reply.name) && !g.sourceCode);
+      if (sameName.length === 1) {
+        sameName[0].sourceCode = reply.code;
+        matches.push(sameName[0]);
+        changed = true;
+      }
+    }
+    if (matches.length > 1) {
+      unmatched++;
+      continue;
+    }
+    let guest = matches[0];
+    if (!guest && reply.name) {
+      guest = {
+        name: reply.name, group: 'Google Forms', id: crypto.randomUUID(),
+        state: reply.state, sent: true, sourceCode: reply.code
+      };
+      data.guests.push(guest);
+      changed = true;
+    }
+    if (!guest) {
+      unmatched++;
+      continue;
+    }
+    if (guest.state !== reply.state) {
+      guest.state = reply.state;
+      changed = true;
+    }
+  }
+  if (changed) {
+    data.stamp = new Date().toLocaleString('vi-VN');
+    save();
+  }
+  syncLabel = 'Google Forms · Kiểm tra lúc ' + new Date().toLocaleTimeString('vi-VN') +
+    ' · ' + replies.filter(row => row.state === 'yes').length + ' sẽ đến · ' +
+    (replies.filter(row => row.state === 'no').length + anonymous) + ' từ chối';
+  if (unmatched) syncLabel += ' · ' + unmatched + ' phản hồi chưa ghép được';
+  statusLine.textContent = syncLabel;
+}
+statusLine.textContent = syncLabel;
+const checkReplies = watchReplies(applyReplies, () => {
+  statusLine.textContent = 'Chưa tải được phản hồi. Sẽ thử lại sau một phút.';
+});
+window.addEventListener('storage', event => {
+  if (event.key === key && event.newValue) {
+    data = JSON.parse(event.newValue);
+    render();
+  }
+});
+$('#sync').textContent = '↻ Đồng bộ ngay';
+$('#sync').onclick = () => {
+  statusLine.textContent = 'Đang kiểm tra Google Forms…';
+  checkReplies();
 };
