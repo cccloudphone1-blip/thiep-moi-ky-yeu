@@ -612,6 +612,17 @@ if(compactLink){
   params.set('id',compactLink[2]);
  }catch{}
 }
+const encodedLink=/^i-([A-Za-z0-9_-]{1,512})(?:&preview=1)?$/.exec(fragment);
+if(encodedLink){
+ try{
+  const binary=atob(encodedLink[1].replaceAll('-','+').replaceAll('_','/'));
+  const [id,name]=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(binary,c=>c.charCodeAt(0))));
+  if(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id) && typeof name==='string'){
+   params.set('ten',name);
+   params.set('id',id);
+  }
+ }catch{}
+}
 const demo=params.get('preview')==='1';
 if(demo){q('#rsvpSubmit').textContent='Xem thử phản hồi';q('#rsvpHead p').textContent='Đang xem thử. Không gửi dữ liệu đến Google Forms.'}
 const guest=tidy(params.get('ten')||config.name);
