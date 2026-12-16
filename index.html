@@ -414,7 +414,9 @@ html{scroll-behavior:auto}
   margin: 0;
   padding: .4em .68em;
   color: #fff0cd;
-  background: #101d32ed;
+  background: #101d3294;
+  backdrop-filter: blur(5px);
+  text-shadow: 0 1px 4px #0018;
   border: 1px solid currentColor;
   border-radius: 12px;
   font: 600 clamp(18px, 4.6vw, 27px)/1.26 'Playfair Display', Georgia, serif;
@@ -604,6 +606,8 @@ resize();addEventListener('resize',resize);reduced.addEventListener('change',res
 const config=JSON.parse(q('#setup').textContent);
 const tidy=v=>String(v||'').normalize('NFC').trim().replace(/\s+/g,' ').slice(0,40);
 const fragment=location.hash.slice(1);
+// A different invitation on the same page starts a new RSVP session.
+window.addEventListener('hashchange', () => window.location.reload());
 const params=new URLSearchParams(fragment);
 const compactLink=/^([^&=]+)~([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:&preview=1)?$/.exec(fragment);
 if(compactLink){
@@ -628,7 +632,6 @@ if(demo){q('#rsvpSubmit').textContent='Xem thử phản hồi';q('#rsvpHead p').
 const guest=tidy(params.get('ten')||config.name);
 if(guest){
  q('.hero-recipient').textContent='Gửi '+guest;
- q('.controls p').textContent='Gửi '+guest+' ♡';
  q('#rsvpName').value=guest;
 }
 const audio=q('#audio');
