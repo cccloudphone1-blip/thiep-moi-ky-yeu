@@ -27,8 +27,28 @@ $('#metrics').onclick=e=>{const b=e.target.closest('button');if(!b)return;$('#se
 for(const k of ['#search','#sent','#filter'])$(k).oninput=render;
 function edit(g){
  modal(g?'Sửa khách mời':'Thêm khách mời','<p>'+(g?'Đổi tên sẽ tạo đường dẫn mới.':'Dán mỗi tên trên một dòng. Tên trùng trong cùng nhóm sẽ được bỏ qua.')+'</p><label>Tên khách<textarea id="names" rows="'+(g?1:7)+'" placeholder="Minh Anh&#10;Hoàng Nam">'+esc(g?.name||'')+'</textarea></label><label>Nhóm (tùy chọn)<input id="group" maxlength="40" placeholder="Ví dụ: Bạn cấp 2" value="'+esc(g?.group||'')+'"></label><div class="row"><button class="primary" id="ok">Lưu danh sách</button>'+(g?'<button id="remove">Xóa khách</button>':'')+'</div>');
- if(g)$('#remove').onclick=()=>{if(confirm('Xóa '+g.name+' khỏi sổ trên máy này?')){data.guests=data.guests.filter(x=>x!==g);dlg.close();save()}};
+ if (g) $('#remove').onclick = () => {
+   if (!confirm('Xóa ' + g.name + ' khỏi sổ trên trình duyệt này và bỏ qua phản hồi khi đồng bộ? Google Forms và bầu trời sao vẫn giữ dữ liệu.')) return;
+   const current = data.guests.find(item => item.id === g.id);
+   if (current) {
+     const ignored = new Set(data.ignored || []);
+     ignored.add(current.id.slice(0,16));
+     if (current.sourceCode) ignored.add(current.sourceCode);
+     ignored.add('name:' + exact(current.name));
+     if (current.replyName) ignored.add('name:' + exact(current.replyName));
+     data.ignored = [...ignored];
+     data.guests = data.guests.filter(item => item.id !== current.id);
+     save();
+     statusLine.textContent = 'Đã xóa khách khỏi sổ trên trình duyệt này.';
+     checkReplies();
+   }
+   dlg.close();
+ };
  $('#ok').onclick=()=>{
+ if (g) {
+   g = data.guests.find(item => item.id === g.id);
+   if (!g) return fail('Khách này đã bị xóa.');
+ }
  const names=$('#names').value.split(/\r?\n/).map(clean).filter(Boolean),group=clean($('#group').value);
  if(!names.length||names.some(s=>s.length>40)||g&&names.length!==1)return fail('Mỗi người một dòng, tên dài từ 1 đến 40 ký tự.');
  const seen=new Set(data.guests.filter(x=>x!==g&&exact(x.group)===exact(group)).map(x=>exact(x.name)));let count=0;
@@ -49,7 +69,7 @@ $('#rows').onclick=async e=>{
 $('#letter').onclick=()=>{modal('Lời mời gửi kèm','<p>Giữ {ten} và {link} để tự điền theo từng người.</p><textarea id="tpl" rows="9">'+esc(data.message)+'</textarea><button id="ok" class="primary">Lưu mẫu</button>');$('#ok').onclick=()=>{const t=$('#tpl').value;if(!t.includes('{ten}')||!t.includes('{link}'))return fail('Thiếu {ten} hoặc {link}.');data.message=t;dlg.close();save()}};
 function file(name,blob){const a=document.createElement('a');a.download=name;a.href=URL.createObjectURL(blob);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 $('#backup').onclick=()=>file('Dinh-Hiep-'+Date.now()+'.json',new Blob([JSON.stringify(data)],{type:'application/json'}));
-$('#restore').onchange=async e=>{try{const obj=JSON.parse(await e.target.files[0].text());if(!Array.isArray(obj.guests)||typeof obj.message!=='string'||new Set(obj.guests.map(g=>g.id)).size!==obj.guests.length||!obj.guests.every(g=>typeof g.name==='string'&&g.name.length<=40&&typeof g.group==='string'&&typeof g.sent==='boolean'&&Object.hasOwn(statuses,g.state)&&/^[a-f0-9-]{36}$/.test(g.id)))throw Error();if(!data.guests.length||confirm('Thay danh sách trên máy bằng bản sao '+obj.guests.length+' khách?')){data=obj;save()}}catch{toast('Bản sao không hợp lệ.')}finally{e.target.value=''}};
+$('#restore').onchange=async e=>{try{const obj=JSON.parse(await e.target.files[0].text());if(!Array.isArray(obj.guests)||typeof obj.message!=='string'||new Set(obj.guests.map(g=>g.id)).size!==obj.guests.length||!obj.guests.every(g=>typeof g.name==='string'&&g.name.length<=40&&typeof g.group==='string'&&typeof g.sent==='boolean'&&Object.hasOwn(statuses,g.state)&&/^[a-f0-9-]{36}$/.test(g.id)))throw Error();if(!data.guests.length||confirm('Thay danh sách trên máy bằng bản sao '+obj.guests.length+' khách?')){if(!Array.isArray(obj.ignored))obj.ignored=[];data=obj;save()}}catch{toast('Bản sao không hợp lệ.')}finally{e.target.value=''}};
 $('#xlsx').onclick=async()=>{
  if(!data.guests.length)return toast('Thêm khách trước khi xuất Excel.');
  try{const book=new ExcelJS.Workbook(),ws=book.addWorksheet('Khách mời',{views:[{state:'frozen',ySplit:1}]});
@@ -148,6 +168,8 @@ function applyReplies(replies, anonymous) {
   let changed = false;
   const records = JSON.parse(localStorage.getItem(key) || 'null');
   if (records) data = records;
+  const ignored = new Set(Array.isArray(data.ignored) ? data.ignored : []);
+  replies = replies.filter(reply => !ignored.has(reply.code || 'name:' + exact(reply.name)));
   for (const reply of replies) {
     const matches = data.guests.filter(guest => reply.code
       ? guest.id.startsWith(reply.code) || guest.sourceCode === reply.code
@@ -176,6 +198,10 @@ function applyReplies(replies, anonymous) {
     if (!guest) {
       unmatched++;
       continue;
+    }
+    if (!reply.code && guest.replyName !== reply.name) {
+      guest.replyName = reply.name;
+      changed = true;
     }
     if (guest.state !== reply.state) {
       guest.state = reply.state;
