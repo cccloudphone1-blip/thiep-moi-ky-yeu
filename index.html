@@ -392,12 +392,11 @@ html{scroll-behavior:auto}
 #ticket{width:100%;margin:24px auto 14px;display:block;border-radius:10px}
 #save{padding:0 22px}
 .sky-title{text-align:center;color:#f2d69f;font:600 clamp(30px,7vw,42px) 'Dancing Script';margin:70px auto 0}
-#constellation{height:370px;position:relative;margin-bottom:42px}
-#constellation span{position:absolute;translate:-50% -50%;text-align:center;width:45%;font:500 15px 'Be Vietnam Pro';color:white;overflow-wrap:anywhere;text-shadow:0 1px 5px #000}
-#constellation span:before{content:'✦';display:block;font-size:29px;line-height:42px;color:#fff4bf;text-shadow:0 0 9px #fdc15d,0 0 21px #fff6af;animation:tw 2s ease-in-out var(--delay) infinite alternate}
-@keyframes tw{to{opacity:.65;transform:scale(.79)}}
-#pager{text-align:center;color:#fff}
-#pager button{width:52px;height:45px;text-decoration:none;font-size:24px}
+#constellation{text-align:center;color:#f6e0b8;margin:8px auto 40px}
+#globe{display:block;width:100%;aspect-ratio:1;height:auto;touch-action:none;cursor:grab;outline-offset:-4px}
+#globe:active{cursor:grabbing}
+#findStar{font:500 14px "Be Vietnam Pro",sans-serif;color:#ffdf9c;background:#112849;border:1px solid #dbb97a77;padding:10px 16px;max-width:95%;border-radius:24px;min-height:44px}
+#constellation p{font-size:13px;color:#dbe6fa;margin:12px auto}
 #credits{position:relative;display:grid;align-content:center;min-height:75svh;text-align:center;padding:52px 8px;background:radial-gradient(ellipse,#030919ed 12%,transparent 72%);color:#fff3d7}
 #credits p{font:600 clamp(26px,6vw,34px)/1.5 'Dancing Script';margin:12px auto;text-wrap:balance}
 #credits.run p,#credits.run .sign{animation:write 2.7s both}
@@ -405,7 +404,7 @@ html{scroll-behavior:auto}
 #credits.run .sign{animation-delay:3.45s;animation-duration:1.4s}
 @keyframes write{from{opacity:0;clip-path:inset(0 100% 0 0)}to{opacity:1;clip-path:inset(0)}}
 #reopenBtn{justify-self:center}
-@media(max-width:390px){#constellation{height:440px}#constellation span{font-size:13px}}
+
 </style><meta property="og:title" content="Thiệp Mời Kỷ Yếu Đình Hiệp"><meta property="og:description" content="Bạn có một lời mời đặc biệt — Chủ nhật 31/1/2027, 9h–12h, sân trường THPT Hàm Rồng — phân hiệu Nguyễn Trãi, 38 Lê Hoàn, phường Hạc Thành"><meta property="og:type" content="website"><meta property="og:image" content="https://cccloudphone1-blip.github.io/thiep-moi-ky-yeu/cover.jpg"></head><body>
 <canvas id="sky" aria-hidden="true"></canvas><div class="halo"></div>
 <script type="application/json" id="setup">{"name":"","names":[],"track":""}</script>
@@ -537,7 +536,11 @@ html{scroll-behavior:auto}
         </div>
 
         <h3 class="sky-title">Bầu trời của chúng mình</h3>
-<div id="constellation"></div><div id="pager" hidden><button id="prev" aria-label="Trang trước">‹</button><span id="page"></span><button id="next" aria-label="Trang sau">›</button></div>
+<div id="constellation">
+<p id="skyHelp">Kéo để xoay · Chạm vào tên để xem gần</p>
+<canvas id="globe" tabindex="0" aria-label="Quả cầu sao, dùng phím mũi tên để xoay" aria-describedby="skyHelp"></canvas>
+<select id="findStar" aria-label="Chọn tên để đưa ra trước"></select>
+</div>
 <div id="credits"><p>Sau này, có thể chúng ta sẽ chẳng còn gặp nhau thường xuyên nữa.</p><p>Nhưng ít nhất, trong một ngày của năm ấy, chúng ta đã từng đứng cạnh nhau.</p><div class="sign">Đình Hiệp</div><button class="reopen-btn" id="reopenBtn" type="button">Xem lại phong bì</button>
         </div>
       </section>
@@ -622,23 +625,198 @@ function shutter(){
  n.connect(f).connect(g).connect(ac.destination);n.start(ac.currentTime+delay)
  }
 }
-let own='',shared=[],page=0;
+let own='',shared=[];
+const globe=q('#globe'), pen=globe.getContext('2d'), picker=q('#findStar');
+const circle=Math.PI*2;
+const dust=Array.from({length:1150},(_,i)=>({
+  longitude:i*2.399963, latitude:Math.asin(1-2*(i+.5)/1150),
+  size:.25+Math.random()*.8
+}));
+let stars=[], yaw=0, tilt=.12, speedX=0, speedY=0, target=null;
+let size=0, radius=0, active=false, drag=null, lastTime=0, frameId=0, idleUntil=0;
 function skyNames(){
- const people=[...new Set([own,...config.names,...shared,'Đình Hiệp'].map(tidy).filter(Boolean))];
- const pages=Math.ceil(people.length/6);page=(page+pages)%pages;
- q('#pager').hidden=pages===1;q('#page').textContent=(page+1)+' / '+pages;
- const area=q('#constellation');area.replaceChildren();
- const group=people.slice(page*6,page*6+6);
- group.forEach((name,i)=>{
- const node=document.createElement('span');node.textContent=name;node.style.setProperty('--delay',(-i*.57)+'s');
- const [x,y]=group.length===1?[50,47]:group.length===2?[[26,36],[74,63]][i]:[[25,20],[74,31],[27,55],[74,67],[26,86],[75,95]][i];
- node.style.left=x+'%';node.style.top=y+'%';area.append(node);
+ const names=[...new Set([own,...config.names,...shared,'Đình Hiệp'].map(tidy).filter(Boolean))];
+ if(names.length===stars.length && names.every((name,i)=>name===stars[i].name))return;
+ const previous=picker.value;
+ picker.replaceChildren(new Option('Tìm một người · '+names.length+' ngôi sao',''));
+ stars=names.map((name,i)=>{
+   const latitude=names.length<=4 ? (i-(names.length-1)/2)*.5 : Math.asin(1-2*(i+.5)/names.length);
+   const longitude=names.length<=4 ? (i%2?1:-1)*.45 : i*2.399963;
+   return {name,latitude,longitude};
  });
+ for(const star of [...stars].sort((a,b)=>a.name.localeCompare(b.name,'vi'))){
+   picker.add(new Option(star.name,star.name));
+ }
+ picker.value=names.includes(previous)?previous:'';
+ if(picker.value)focusStar(picker.value);
+ drawGlobe(performance.now());
 }
-q('#prev').onclick=()=>{page--;skyNames()};q('#next').onclick=()=>{page++;skyNames()};skyNames();
+function focusStar(name){
+ const star=stars.find(s=>s.name===name);
+ picker.value=name;
+ target=star||null;
+ speedX=speedY=0;
+ idleUntil=star?Infinity:0;
+ if(star && reduced.matches){yaw=-star.longitude;tilt=star.latitude}
+ drawGlobe(performance.now());
+}
+function project(longitude, latitude){
+ const a=longitude+yaw, ring=Math.cos(latitude);
+ const x=ring*Math.sin(a), y=Math.sin(latitude), z=ring*Math.cos(a);
+ const depth=z*Math.cos(tilt)+y*Math.sin(tilt);
+ const scale=radius*.968/(1-depth*.25);
+ return {x:size/2+x*scale,y:size/2-(y*Math.cos(tilt)-z*Math.sin(tilt))*scale,z:depth};
+}
+function orbit(angle){
+ pen.beginPath();
+ for(let i=0;i<=100;i++){
+  const a=i*circle/100;
+  const p=project(Math.atan2(Math.cos(a),Math.sin(a)*Math.cos(angle)),Math.asin(Math.sin(a)*Math.sin(angle)));
+  pen.lineTo(p.x,p.y);
+ }
+ pen.stroke();
+}
+function shine(x,y,r,color){
+ const light=pen.createRadialGradient(x,y,0,x,y,r);
+ light.addColorStop(0,color);light.addColorStop(1,'transparent');
+ pen.fillStyle=light;pen.fillRect(x-r,y-r,r*2,r*2);
+}
+function drawGlobe(time){
+ if(!size)return;
+ const mid=size/2;
+ pen.clearRect(0,0,size,size);
+ const bg=pen.createRadialGradient(mid,mid,0,mid,mid,radius*1.18);
+ bg.addColorStop(0,'#091733ed');bg.addColorStop(.72,'#102d55e8');
+ bg.addColorStop(.84,'#407caa99');bg.addColorStop(.85,'#7eb8ec44');bg.addColorStop(1,'#437db000');
+ pen.fillStyle=bg;pen.fillRect(0,0,size,size);
+ pen.lineWidth=.75;pen.strokeStyle='#a9d9ff30';
+ for(const angle of [0,.74,1.57,2.45])orbit(angle);
+ pen.save();pen.translate(mid,mid);pen.rotate(-.43);
+ for(const side of [0,1]){
+  pen.beginPath();pen.ellipse(0,0,radius*1.17,radius*.32,0,side*Math.PI,(side+1)*Math.PI);
+  pen.strokeStyle=side?'#f4cf801e':'#ffe2a275';pen.stroke();
+ }
+ pen.restore();
+ for(const point of dust){
+  const p=project(point.longitude,point.latitude);
+  pen.fillStyle=p.z>0?'#c3e2ff':'#6994be';
+  pen.globalAlpha=.24+.5*Math.abs(p.z);
+  pen.fillRect(p.x,p.y,point.size*1.35,point.size*1.35);
+ }
+ pen.globalAlpha=1;
+ const occupied=[];
+ const labels=[];
+ for(const star of stars)Object.assign(star,project(star.longitude,star.latitude));
+ const ordered=[...stars].sort((a,b)=>b.z-a.z);
+ for(const star of ordered){
+  const {x,y,z,name}=star;
+  const strength=Math.max(0,z);
+  const r=2+strength*5+(target===star?3:0);
+  pen.globalAlpha=z<0?.23:.68+.32*strength;
+  shine(x,y,r*3,'#ffd678cc');
+  pen.fillStyle='#fff4c7';pen.beginPath();
+  for(let i=0;i<8;i++){
+    const a=i*circle/8, length=i%2?r*.27:r;
+    pen.lineTo(x+length*Math.cos(a),y+length*Math.sin(a)*1.22);
+  }
+  pen.fill();pen.globalAlpha=1;
+  star.hit=null;
+  if(z<.08 && stars.length>4)continue;
+  const font=Math.round(11+strength*4);
+  pen.font='500 '+font+'px "Be Vietnam Pro", sans-serif';
+  const width=Math.min(size-26,pen.measureText(name).width+14);
+  const cx=Math.max(width/2+4,Math.min(size-width/2-4,x));
+  const box={left:cx-width/2,right:cx+width/2,top:y-10,bottom:y+34};
+  if(occupied.some(b=>b.left<box.right&&b.right>box.left&&b.bottom>box.top&&b.top<box.bottom))continue;
+  occupied.push(box);star.hit=box;
+  labels.push({name,cx,y,width,font,star});
+ }
+ for(const {name,cx,y,width,font,star} of labels){
+  pen.font='500 '+font+'px "Be Vietnam Pro", sans-serif';
+  pen.globalAlpha=star.z<0?.68:1;
+  pen.textAlign='center';pen.lineJoin='round';pen.lineWidth=4;pen.strokeStyle='#071832';
+  pen.strokeText(name,cx,y+24,width-10);pen.fillStyle=star===target?'#ffe099':'#fff';
+  pen.fillText(name,cx,y+24,width-10);
+  pen.globalAlpha=1;
+ }
+}
+function animateGlobe(time){
+ if(!active)return;
+ const dt=Math.min(50,time-lastTime);
+ if(dt>=30){
+  lastTime=time;
+  if(!drag && !reduced.matches){
+    if(target){
+      const near=a=>Math.atan2(Math.sin(a),Math.cos(a));
+      yaw+=near(-target.longitude-yaw)*.15;
+      tilt+=near(target.latitude-tilt)*.15;
+    }else{
+      yaw+=speedX*dt+(time > idleUntil ? .000105*dt : 0);
+      tilt+=speedY*dt;
+      speedX*=.91;speedY*=.91;
+    }
+  }
+  drawGlobe(time);
+ }
+ if(!reduced.matches)frameId=requestAnimationFrame(animateGlobe);
+}
+function resizeGlobe(){
+ size=globe.clientWidth;radius=size*.407;
+ const d=Math.min(devicePixelRatio,2);
+ globe.width=globe.height=Math.round(size*d);
+ pen.setTransform(d,0,0,d,0,0);
+ drawGlobe(performance.now());
+}
+new ResizeObserver(resizeGlobe).observe(globe);
+new IntersectionObserver(([entry])=>{
+ active=entry.isIntersecting;cancelAnimationFrame(frameId);
+ if(active){resizeGlobe();frameId=requestAnimationFrame(animateGlobe)}
+}).observe(globe);
+reduced.addEventListener('change',()=>{cancelAnimationFrame(frameId);animateGlobe(performance.now())});
+globe.onpointerdown=e=>{
+ if(drag||e.button!==0)return;
+ globe.setPointerCapture(e.pointerId);
+ drag={id:e.pointerId,x:e.clientX,y:e.clientY,t:e.timeStamp,distance:0};
+ speedX=speedY=0;
+};
+globe.onpointermove=e=>{
+ if(!drag||e.pointerId!==drag.id)return;
+ const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+ drag.distance+=Math.hypot(dx,dy);
+ if(drag.distance>4){
+   target=null;picker.value='';
+   const dt=Math.max(16,e.timeStamp-drag.t);
+   yaw+=dx/radius;tilt+=dy/radius;
+   speedX=Math.max(-.006,Math.min(.006,dx/radius/dt));
+   speedY=Math.max(-.006,Math.min(.006,dy/radius/dt));
+   drawGlobe(e.timeStamp);
+ }
+ Object.assign(drag,{x:e.clientX,y:e.clientY,t:e.timeStamp});
+};
+globe.onpointerup=e=>{
+ if(!drag||e.pointerId!==drag.id)return;
+ const tap=drag.distance<=4;
+ if(e.timeStamp-drag.t>100)speedX=speedY=0;
+ drag=null;idleUntil=performance.now()+3200;
+ if(tap){
+   const rect=globe.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;
+   const hit=stars.find(({hit:b})=>b&&x>=b.left&&x<=b.right&&y>=b.top&&y<=b.bottom);
+   focusStar(hit?.name||'');
+ }
+};
+globe.onlostpointercapture=()=>{drag=null};
+globe.onkeydown=e=>{
+ if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;
+ e.preventDefault();focusStar('');idleUntil=performance.now()+4000;
+ yaw+=({ArrowLeft:-.26,ArrowRight:.26}[e.key]||0);
+ tilt+=({ArrowUp:-.26,ArrowDown:.26}[e.key]||0);
+ drawGlobe(performance.now());
+};
+picker.onchange=()=>focusStar(picker.value);
+skyNames();
 const ticket=q('#ticket'),c=ticket.getContext('2d');
 async function makeTicket(name){
- own=tidy(name);page=0;skyNames();
+ own=tidy(name);skyNames();focusStar(own);
  await document.fonts.ready;
  const id=Array.from(params.get('id')||own).reduce((h,ch)=>Math.imul(h^ch.codePointAt(0),16777619),2166136261)>>>0;
  const serial='DH · '+id.toString(36).toUpperCase().padStart(7,'0');
