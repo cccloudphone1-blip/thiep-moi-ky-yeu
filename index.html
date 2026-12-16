@@ -603,9 +603,18 @@ function draw(t){
 resize();addEventListener('resize',resize);reduced.addEventListener('change',resize);
 const config=JSON.parse(q('#setup').textContent);
 const tidy=v=>String(v||'').normalize('NFC').trim().replace(/\s+/g,' ').slice(0,40);
-const params=new URLSearchParams(location.hash.slice(1)),demo=params.get('preview')==='1';
+const fragment=location.hash.slice(1);
+const params=new URLSearchParams(fragment);
+const compactLink=/^([^&=]+)~([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})(?:&preview=1)?$/.exec(fragment);
+if(compactLink){
+ try{
+  params.set('ten',decodeURIComponent(compactLink[1]));
+  params.set('id',compactLink[2]);
+ }catch{}
+}
+const demo=params.get('preview')==='1';
 if(demo){q('#rsvpSubmit').textContent='Xem thử phản hồi';q('#rsvpHead p').textContent='Đang xem thử. Không gửi dữ liệu đến Google Forms.'}
-const guest=tidy(new URLSearchParams(location.hash.slice(1)).get('ten')||config.name);
+const guest=tidy(params.get('ten')||config.name);
 if(guest){
  q('.hero-recipient').textContent='Gửi '+guest;
  q('.controls p').textContent='Gửi '+guest+' ♡';
